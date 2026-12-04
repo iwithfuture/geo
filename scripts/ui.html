@@ -1576,7 +1576,7 @@ async function editQuestions(){
   const cfg=await api('/api/config/'+SLUG);
   const rows=(cfg.questions||[]).map(q=>`${q.id}|${q.group}|${q.market}|${q.text}`).join('\n');
   modal(`<h4 style="font-size:17px">编辑问题库</h4>
-    <p class="muted" style="font-size:12px">每行一题：<code>编号|分组|市场(cn/global/both)|问题</code>。保存后重跑采样才生效。</p>
+    <p class="muted" style="font-size:12px">每行可直接写一个问题（自动编号，默认「场景」组），也可用完整格式：<code>编号|分组|市场(cn/global/both)|问题</code>。保存后重跑采样才生效。</p>
     <textarea id="qedit" class="input" rows="18">${esc(rows)}</textarea>
     <div class="row" style="justify-content:flex-end;margin-top:12px">
       <button class="btn btn-secondary" onclick="closeModal()">取消</button>
@@ -1585,9 +1585,26 @@ async function editQuestions(){
 async function saveQuestions(){
   const cfg=await api('/api/config/'+SLUG);
   const qs=[];
-  for(const line of $('#qedit').value.split('\n')){
-    const m=line.split('|');if(m.length<4||!m[3].trim())continue;
-    qs.push({id:m[0].trim(),group:m[1].trim()||'推荐',market:['cn','global','both'].indexOf(m[2].trim())>=0?m[2].trim():'cn',text:m.slice(3).join('|').trim()});
+  const lines=$('#qedit').value.split('\n').map(s=>s.trim()).filter(Boolean);
+  const used=new Set(lines.filter(s=>s.includes('|')).map(s=>s.split('|')[0].trim()));
+  const market=cfg.market==='global'?'global':'cn';
+  let next=market==='global'?101:1;
+  for(let i=0;i<lines.length;i++){
+    const line=lines[i];
+    if(!line.includes('|')){
+      let id;
+      do{id='q'+String(next++).padStart(3,'0')}while(used.has(id));
+      used.add(id);
+      qs.push({id,group:'场景',market,text:line});
+      continue;
+    }
+    const m=line.split('|');
+    const id=m[0].trim(),group=m[1]?.trim(),qmarket=m[2]?.trim(),question=m.slice(3).join('|').trim();
+    if(m.length<4||!id||!group||!['cn','global','both'].includes(qmarket)||!question){
+      toast(`第 ${i+1} 行格式不完整，请按提示修改`,'err');return;
+    }
+    if(qs.some(q=>q.id===id)){toast(`编号 ${id} 重复，请修改`,'err');return;}
+    qs.push({id,group,market:qmarket,text:question});
   }
   cfg.questions=qs; if(cfg.bootstrap)cfg.bootstrap.needs_review=false;
   const r=await post('/api/config/'+SLUG,cfg);

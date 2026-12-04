@@ -38,7 +38,7 @@ def load_env(path: Path | None = None):
 
 load_env()
 
-UA = (
+UA = os.environ.get("GEOLOOK_CRAWL_UA") or (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/124.0 Safari/537.36 geo-skill/1.0"
 )
