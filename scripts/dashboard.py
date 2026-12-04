@@ -263,7 +263,7 @@ def auth_ok(token: str | None, cookie_header: str | None,
         k, _, v = part.strip().partition("=")
         if k == AUTH_COOKIE and v:
             issued_text, sep, signature = v.partition(".")
-            if not sep or not issued_text.isdigit():
+            if not sep or len(issued_text) > 12 or not issued_text.isdigit():
                 continue
             issued = int(issued_text)
             if 0 <= current - issued <= AUTH_MAX_AGE:
