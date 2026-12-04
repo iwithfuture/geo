@@ -21,16 +21,19 @@ class TestAuthOk(unittest.TestCase):
     def test_header_token_matches(self):
         self.assertTrue(D.auth_ok(self.TOKEN, None, header_token=self.TOKEN))
 
-    def test_cookie_digest_matches(self):
-        cookie = f"other=1; {D.AUTH_COOKIE}={D._token_digest(self.TOKEN)}"
-        self.assertTrue(D.auth_ok(self.TOKEN, cookie))
+    def test_cookie_is_valid_for_seven_days(self):
+        cookie = f"other=1; {D.AUTH_COOKIE}={D._auth_cookie_value(self.TOKEN, 1000)}"
+        self.assertTrue(D.auth_ok(self.TOKEN, cookie, now=1000 + D.AUTH_MAX_AGE))
+        self.assertFalse(D.auth_ok(self.TOKEN, cookie, now=1001 + D.AUTH_MAX_AGE))
+        self.assertFalse(D.auth_ok(self.TOKEN, cookie, now=999))
 
     def test_wrong_credentials_rejected(self):
         self.assertFalse(D.auth_ok(self.TOKEN, None))
         self.assertFalse(D.auth_ok(self.TOKEN, None, query_token="wrong"))
         self.assertFalse(D.auth_ok(self.TOKEN, f"{D.AUTH_COOKIE}=deadbeef"))
-        # cookie 里放原始令牌不行——cookie 存的是摘要
+        # cookie 里放原始令牌不行——cookie 存的是限时签名
         self.assertFalse(D.auth_ok(self.TOKEN, f"{D.AUTH_COOKIE}={self.TOKEN}"))
+        self.assertFalse(D.auth_ok(self.TOKEN, f"{D.AUTH_COOKIE}={D._auth_cookie_value('wrong', 1000)}", now=1000))
 
 
 class TestPublicBindGuard(unittest.TestCase):

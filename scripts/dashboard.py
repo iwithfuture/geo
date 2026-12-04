@@ -235,29 +235,41 @@ def create_project(url: str, name: str, slug: str, market: str, max_pages: int) 
 
 # ---------------------------------------------------------------- 访问令牌
 # 看板默认只绑 127.0.0.1；要暴露到公网（GEOLOOK_HOST=0.0.0.0）必须设 GEOLOOK_TOKEN。
-# 浏览器首次带 ?token= 访问后种 HttpOnly cookie（存摘要不存原文），之后正常访问；
+# 浏览器首次带 ?token= 访问后种有效期为 7 天的 HttpOnly cookie，之后正常访问；
 # API 调用也可带 X-Geolook-Token 头。
 
 AUTH_COOKIE = "glk_auth"
+AUTH_MAX_AGE = 7 * 24 * 60 * 60
 
 
-def _token_digest(token: str) -> str:
-    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+def _auth_cookie_value(token: str, now: int | None = None) -> str:
+    issued = int(time.time()) if now is None else now
+    signature = hmac.new(token.encode("utf-8"), str(issued).encode("ascii"),
+                         hashlib.sha256).hexdigest()
+    return f"{issued}.{signature}"
 
 
 def auth_ok(token: str | None, cookie_header: str | None,
-            query_token: str | None = None, header_token: str | None = None) -> bool:
+            query_token: str | None = None, header_token: str | None = None,
+            now: int | None = None) -> bool:
     """纯函数便于测试：任一凭证匹配即放行；未设 token 时全部放行。"""
     if not token:
         return True
     for cand in (query_token, header_token):
         if cand and hmac.compare_digest(cand, token):
             return True
-    digest = _token_digest(token)
+    current = int(time.time()) if now is None else now
     for part in (cookie_header or "").split(";"):
         k, _, v = part.strip().partition("=")
-        if k == AUTH_COOKIE and v and hmac.compare_digest(v, digest):
-            return True
+        if k == AUTH_COOKIE and v:
+            issued_text, sep, signature = v.partition(".")
+            if not sep or not issued_text.isdigit():
+                continue
+            issued = int(issued_text)
+            if 0 <= current - issued <= AUTH_MAX_AGE:
+                expected = _auth_cookie_value(token, issued).partition(".")[2]
+                if hmac.compare_digest(signature, expected):
+                    return True
     return False
 
 
@@ -292,8 +304,9 @@ class Handler(BaseHTTPRequestHandler):
             # 令牌换 cookie 后跳回干净地址，别让令牌留在地址栏和访问日志里
             self.send_response(302)
             self.send_header("Location", u.path or "/")
-            self.send_header("Set-Cookie", f"{AUTH_COOKIE}={_token_digest(Handler.TOKEN)}; "
-                                           "HttpOnly; SameSite=Strict; Path=/")
+            secure = "; Secure" if self.headers.get("X-Forwarded-Proto", "").lower() == "https" else ""
+            self.send_header("Set-Cookie", f"{AUTH_COOKIE}={_auth_cookie_value(Handler.TOKEN)}; "
+                                           f"Max-Age={AUTH_MAX_AGE}; HttpOnly; SameSite=Strict; Path=/{secure}")
             self.send_header("Content-Length", "0")
             self.end_headers()
             return False
