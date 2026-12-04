@@ -109,7 +109,7 @@
 
 - macOS 或 Linux（Windows 请用 WSL；代码用了 `fcntl` 文件锁）
 - Python **3.9+**
-- 唯三的第三方依赖：`requests`、`beautifulsoup4`、`lxml`
+- 默认运行依赖：`requests`、`beautifulsoup4`、`lxml`；客户只读看板另需 `PyJWT[crypto]`
 
 ### 三步跑起来
 

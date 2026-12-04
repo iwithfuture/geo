@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GeoLook · 客户看板</title>
+<style>
+:root{color-scheme:dark;--bg:#161826;--card:#232532;--text:#e9e9ed;--muted:#aeb2c5;--accent:#9184d9;--line:#424454}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,"Microsoft YaHei",sans-serif}
+header{border-bottom:1px solid var(--line);padding:20px max(20px,calc((100vw - 1120px)/2))}header strong{font-size:22px;font-weight:600}header span{color:var(--accent)}
+main{max-width:1120px;margin:auto;padding:30px 20px 60px}h1{font-size:30px;margin:0 0 8px}h2{font-size:20px;margin:0 0 16px}p{margin:0;color:var(--muted)}
+.head{display:flex;align-items:end;justify-content:space-between;gap:20px;flex-wrap:wrap;margin-bottom:24px}
+select{min-width:220px;padding:9px 12px;background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:8px;font:inherit}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:28px}
+.card,.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px}.label{font-size:13px;color:var(--muted)}.value{font-size:30px;font-weight:600;margin-top:7px}.panel{padding:24px}
+table{width:100%;border-collapse:collapse}th{text-align:left;color:var(--muted);font-weight:500;font-size:13px}th,td{padding:11px 8px;border-bottom:1px solid var(--line)}tr:last-child td{border-bottom:0}.table-wrap{overflow-x:auto}
+.tag{display:inline-block;padding:2px 9px;border-radius:999px;background:#383451;color:#d2cefd;font-size:12px}.empty{padding:25px 0;color:var(--muted)}
+@media(max-width:760px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.value{font-size:25px}}@media(max-width:460px){.grid{grid-template-columns:1fr 1fr;gap:9px}.card{padding:14px}h1{font-size:25px}}
+</style>
+</head>
+<body>
+<header><strong>Geo<span>Look</span></strong></header>
+<main>
+  <div class="head"><div><h1>项目进展</h1><p>只读看板 · 数据由项目团队更新</p></div><select id="project" aria-label="选择项目"></select></div>
+  <p id="message" role="status">正在加载…</p>
+  <div id="content" hidden>
+    <div class="grid">
+      <div class="card"><div class="label">综合评分</div><div class="value" id="score">—</div></div>
+      <div class="card"><div class="label">检测页面</div><div class="value" id="pages">—</div></div>
+      <div class="card"><div class="label">已完成任务</div><div class="value" id="done">—</div></div>
+      <div class="card"><div class="label">待处理高优先级</div><div class="value" id="open">—</div></div>
+    </div>
+    <section class="panel"><h2>任务进展</h2><div class="table-wrap"><table><thead><tr><th>任务</th><th>优先级</th><th>状态</th></tr></thead><tbody id="tasks"></tbody></table></div><p id="no-tasks" class="empty" hidden>暂无任务</p></section>
+  </div>
+</main>
+<script>
+const select=document.getElementById('project'),message=document.getElementById('message'),content=document.getElementById('content');
+const statusName={todo:'待处理',doing:'进行中',done:'已完成',blocked:'受阻',wontfix:'不处理'};
+async function json(url){const response=await fetch(url,{credentials:'same-origin'});if(!response.ok)throw new Error('无法读取项目数据');return response.json()}
+function show(id,value){document.getElementById(id).textContent=value??'—'}
+async function loadProject(){
+  try{
+    const data=await json('/api/client/p/'+encodeURIComponent(select.value));
+    show('score',data.avg_score);show('pages',data.pages);
+    show('done',`${data.tasks_done??0} / ${data.tasks_total??0}`);show('open',data.p0_open);
+    const body=document.getElementById('tasks');body.replaceChildren();
+    for(const task of data.tasks){
+      const row=document.createElement('tr');
+      for(const value of [task.title||task.id||'—',task.priority||'—',statusName[task.status]||task.status||'—']){
+        const cell=document.createElement('td');cell.textContent=value;row.appendChild(cell);
+      }
+      body.appendChild(row);
+    }
+    document.getElementById('no-tasks').hidden=data.tasks.length>0;
+    message.hidden=true;content.hidden=false;
+  }catch(error){content.hidden=true;message.hidden=false;message.textContent=error.message}
+}
+async function start(){
+  try{
+    const projects=await json('/api/client/projects');
+    if(!projects.length){message.textContent='尚未分配可查看的项目';return}
+    for(const project of projects){const option=document.createElement('option');option.value=project.slug;option.textContent=project.name;select.appendChild(option)}
+    select.addEventListener('change',loadProject);await loadProject();
+  }catch(error){message.textContent=error.message}
+}
+start();
+</script>
+</body>
+</html>

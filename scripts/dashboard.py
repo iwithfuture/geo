@@ -30,8 +30,10 @@ except ModuleNotFoundError as e:
     raise SystemExit(f"缺少依赖：{e.name}。请先 pip3 install requests beautifulsoup4 lxml") from e
 import jobs as J
 import tasks as T
+import client_access as C
 
 UI = Path(__file__).resolve().parent / "ui.html"
+CLIENT_UI = Path(__file__).resolve().parent / "client.html"
 
 
 # ---------------------------------------------------------------- 数据聚合
@@ -61,6 +63,18 @@ def list_projects() -> list[dict]:
                            if t["priority"] == "P0" and t["status"] != "done"),
         })
     return out
+
+
+def client_project(slug: str) -> dict:
+    """Expose only the dashboard fields selected for customer viewing."""
+    summary = next((row for row in list_projects() if row["slug"] == slug), None)
+    if summary is None:
+        raise KeyError(slug)
+    tasks = G.read_json(G.project_dir(slug) / "tasks.json", {}).get("tasks", [])
+    return {**summary, "tasks": [
+        {key: task.get(key) for key in ("id", "title", "priority", "status")}
+        for task in tasks if isinstance(task, dict)
+    ]}
 
 
 def project(slug: str) -> dict:
@@ -297,6 +311,7 @@ class Handler(BaseHTTPRequestHandler):
     def _auth(self) -> bool:
         """True=放行；False=已自行响应（401 或换 cookie 的 302）。"""
         if not Handler.TOKEN:
+            self.role = "admin"
             return True
         u = urlparse(self.path)
         qt = (parse_qs(u.query).get("token") or [None])[0]
@@ -312,6 +327,12 @@ class Handler(BaseHTTPRequestHandler):
             return False
         if auth_ok(Handler.TOKEN, self.headers.get("Cookie"),
                    header_token=self.headers.get("X-Geolook-Token")):
+            self.role = "admin"
+            return True
+        allowed = C.verified_client_projects(self.headers.get("Cf-Access-Jwt-Assertion"))
+        if allowed:
+            self.role = "client"
+            self.client_slugs = allowed
             return True
         if self.command == "GET":
             self._send(401, _LOGIN_HTML.encode("utf-8"), "text/html; charset=utf-8")
@@ -340,6 +361,20 @@ class Handler(BaseHTTPRequestHandler):
             return
         u = urlparse(self.path)
         p, q = unquote(u.path), parse_qs(u.query)
+        if self.role == "client":
+            if p in ("/", "/index.html"):
+                return self._send(200, CLIENT_UI.read_bytes(), "text/html; charset=utf-8")
+            if p == "/api/client/projects":
+                return self._json([row for row in list_projects()
+                                   if row["slug"] in self.client_slugs])
+            if p.startswith("/api/client/p/"):
+                slug = p[len("/api/client/p/"):]
+                if slug in self.client_slugs:
+                    try:
+                        return self._json(client_project(slug))
+                    except KeyError:
+                        pass
+            return self._json({"error": "无权访问"}, 403)
         try:
             if p in ("/", "/index.html"):
                 return self._send(200, UI.read_bytes(), "text/html; charset=utf-8")
@@ -518,6 +553,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._auth():
             return
+        if self.role == "client":
+            self.close_connection = True
+            return self._json({"error": "客户账户仅可查看"}, 403)
         p = unquote(urlparse(self.path).path)
         try:
             body = self._body()
